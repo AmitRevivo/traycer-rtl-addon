@@ -1,0 +1,23 @@
+/*
+ * Traycer RTL add-on - style half (version 1). See rtl-addon.js.
+ *
+ * Traycer's markdown tables hard-code the LEFT side: header cells are
+ * `text-align: left` and every cell draws its divider with `border-right`.
+ * In a right-to-left table that puts the header text and the dividers on the
+ * wrong side. These rules use the writing direction's start / end instead; in
+ * a left-to-right table start is left and end is right, so nothing changes
+ * there. This file is unlayered, so it beats Tailwind's layered `.text-left`
+ * regardless of specificity.
+ *
+ * Lists and quotes need no CSS: Traycer's typography already spaces them with
+ * logical padding / border, so they follow the `dir` set by rtl-addon.js.
+ */
+.md-prose th.traycer-md-th.text-left {
+  text-align: start;
+}
+
+.md-prose .traycer-md-th,
+.md-prose .traycer-md-td {
+  border-right: 0;
+  border-inline-end: 1px solid var(--traycer-code-border, #7f7f7f4d);
+}

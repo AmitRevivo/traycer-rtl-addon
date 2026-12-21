@@ -1,0 +1,13 @@
+{
+  "name": "traycer-rtl-addon",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Unofficial add-on that makes Hebrew and other right-to-left text display correctly in the Traycer desktop app.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/run-tests.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^30.1.2"
+  }
+}

@@ -1,0 +1,9 @@
+# Written by install.ps1 on each machine
+last-install.json
+# Local maintainer notes
+HANDOFF.md
+# Tooling
+node_modules/
+package-lock.json
+*.bak
+.DS_Store
