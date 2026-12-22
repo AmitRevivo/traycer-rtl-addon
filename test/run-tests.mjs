@@ -51,14 +51,38 @@ const SAMPLE = `
 </div></div>
 <p id="outside">שלום מחוץ</p>`;
 
-await test("text blocks get dir=auto", async () => {
+await test("text blocks get the direction of their words", async () => {
   const dom = load(SAMPLE);
   await frame();
   const d = dom.window.document;
-  assert.equal(d.querySelector("h1").getAttribute("dir"), "auto");
-  assert.equal(d.querySelector("p").getAttribute("dir"), "auto");
-  assert.equal(d.querySelector("th").getAttribute("dir"), "auto");
-  assert.equal(d.querySelector("td").getAttribute("dir"), "auto");
+  assert.equal(d.querySelector("h1").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelectorAll("p")[0].getAttribute("dir"), "rtl");
+  assert.equal(d.querySelectorAll("p")[1].getAttribute("dir"), "ltr");
+  assert.equal(d.querySelector("th").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("td").getAttribute("dir"), "rtl");
+});
+
+await test("a Hebrew paragraph that opens with an English word stays rtl", async () => {
+  const dom = load(`<div class="md-prose">
+    <p id="a"><strong>Bun:</strong> זה הכלי שבעזרתו מריצים את הקוד של Traycer.</p>
+    <p id="b">Install <code>זה בסדר גמור עכשיו</code> now please.</p>
+    <p id="c">Issue קודם</p>
+  </div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("#a").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("#b").getAttribute("dir"), "ltr", "words in code are not counted");
+  assert.equal(d.querySelector("#c").getAttribute("dir"), "ltr", "a tie goes to the first word");
+});
+
+await test("a block's direction follows its text as it changes", async () => {
+  const dom = load(`<div class="md-prose"><p id="p">Hello</p></div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("#p").getAttribute("dir"), "ltr");
+  d.querySelector("#p").textContent = "Hello שלום עולם";
+  await frame();
+  assert.equal(d.querySelector("#p").getAttribute("dir"), "rtl");
 });
 
 await test("a Hebrew list is rtl and its items stay unmarked", async () => {
@@ -77,7 +101,7 @@ await test("an English list stays ltr even with a later Hebrew item", async () =
   assert.equal(dom.window.document.querySelector("ol").getAttribute("dir"), "ltr");
 });
 
-await test("quote and table take their first letter's direction", async () => {
+await test("quote and table take the direction of their words", async () => {
   const dom = load(SAMPLE);
   await frame();
   const d = dom.window.document;
@@ -208,21 +232,21 @@ await test("an editable artifact (md-prose + ProseMirror) is treated as an edito
 await test("a read-only artifact (md-prose + ProseMirror) gets the markdown rules", async () => {
   const dom = load(`<div class="md-prose ProseMirror" contenteditable="false"><p>שלום</p></div>`);
   await frame();
-  assert.equal(dom.window.document.querySelector("p").getAttribute("dir"), "auto");
+  assert.equal(dom.window.document.querySelector("p").getAttribute("dir"), "rtl");
 });
 
-await test("sent message: plain text gets its first letter's direction", async () => {
+await test("sent message: plain text gets the direction of its words", async () => {
   const dom = load(`<div data-user-message-display><div data-chat-find-unit><div><p>שלום עולם</p></div></div></div><div data-chat-find-unit>x</div>`);
   await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("[data-user-message-display] [data-chat-find-unit]").getAttribute("dir"), "rtl");
-  assert.equal(d.querySelector("[data-user-message-display] p").getAttribute("dir"), "auto");
+  assert.equal(d.querySelector("[data-user-message-display] p").getAttribute("dir"), "rtl");
   assert.equal(d.querySelector("body > [data-chat-find-unit]").hasAttribute("dir"), false);
 });
 
 await test("sent message: lists and quotes follow the markdown rules", async () => {
   const dom = load(`<div data-user-message-display><div data-chat-find-unit><div>
-    <ul class="list-disc pl-5"><li>טמפרטורה</li><li>Z offset</li></ul>
+    <ul class="list-disc pl-5"><li>טמפרטורה</li><li>Z offset ומהירות</li></ul>
     <blockquote class="border-l-2 pl-3"><p>ציטוט</p></blockquote>
     <pre><code>const x = 1</code></pre>
   </div></div></div>`);
@@ -242,7 +266,7 @@ const NEXT_STEPS = `<div data-testid="traycer-next-steps">
   <div id="d" dir="ltr"><button><span>שלום</span></button></div>
 </div>`;
 
-await test("next-step rows take their first letter's direction", async () => {
+await test("next-step rows take the direction of their words", async () => {
   const dom = load(NEXT_STEPS);
   await frame();
   const d = dom.window.document;

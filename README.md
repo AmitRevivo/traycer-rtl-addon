@@ -81,8 +81,7 @@ The scripts make no network connections and read nothing outside Traycer's folde
 
 Traycer's screen is a web page. The add-on runs inside it and sets the HTML `dir` attribute, by the same rules everywhere it can:
 
-- **Paragraphs, headings and table cells** get `dir="auto"`, so the browser picks the direction from each block's first letter.
-- **Lists, quotes and tables** get `rtl` or `ltr` from their first letter, written out explicitly. The browser's automatic mode ignores any child that has its own `dir`, so a list whose items are all marked would see no text and stay left-to-right.
+- **Every block** (paragraph, heading, table cell, list, quote, table) gets `rtl` or `ltr` from most of its words, written out explicitly. Not from its first letter, which is what the browser's `dir="auto"` does: a Hebrew paragraph that opens with an English word, like **Bun:**, would turn left-to-right. A tie goes to the first word, and words inside code are not counted.
 - **List items** are left alone so they follow their list. An item that opens with an English word does not jump out of a Hebrew list.
 - **Code** is never touched.
 
@@ -91,9 +90,9 @@ Where they apply:
 | Part of the screen | What the add-on does |
 | --- | --- |
 | Replies, plans, reasoning (rendered markdown) | The rules above |
-| Your sent messages | The rules above, and the whole message takes its first letter's direction |
+| Your sent messages | The rules above, and the whole message takes a direction the same way |
 | The box you type in (and editable artifacts) | `dir="auto"` on the editor itself only, plus a CSS rule (`unicode-bidi: plaintext`) that orders each line by its own first letter. Nothing inside the editor is marked: the editor rebuilds a line whenever something inside it changes, which makes typing stutter |
-| Suggested next-step buttons | Each button gets `rtl` or `ltr` from its first letter |
+| Suggested next-step buttons | Each button gets `rtl` or `ltr` the same way |
 
 The stylesheet moves the places where Traycer hard-codes the left side to the start or end of the writing direction: table header alignment and cell dividers, list and quote indents in the message box and in sent messages, and the next-step button layout (alignment, copy button, arrow). Left-to-right content looks exactly as before.
 
@@ -102,7 +101,7 @@ It works on a short timer and only watches for added content and text changes, s
 ## Known limits
 
 - **Not covered yet:** tool rows and titles.
-- The box you type in takes its alignment from its first letter, so an English line under a Hebrew one is right-aligned (but reads in the right order). The grey hint shown in an empty box stays on the left.
+- The box you type in takes its alignment from its first letter (unlike the rest), and each line is ordered by its own first letter, so an English line under a Hebrew one is right-aligned (but reads in the right order). The grey hint shown in an empty box stays on the left.
 - A list written in English with one Hebrew item stays left-to-right (the Hebrew item reads correctly but is left-aligned).
 - A Traycer update removes it (see above). There is no automatic re-apply.
 - Tested on Traycer 1.5.4 only. Another version works as long as the names below (Troubleshooting step 3) are still there.

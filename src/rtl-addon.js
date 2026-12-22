@@ -4,12 +4,11 @@
  * Makes right-to-left text (Hebrew, Arabic, ...) lay out right-to-left in the
  * Traycer desktop app by setting HTML `dir` attributes. The rules:
  *
- *  - text blocks (p, h1-h6, th, td) get dir="auto": the browser picks each
- *    block's direction from its own first strong letter.
- *  - containers (ul, ol, blockquote, table) get the direction of their first
- *    letter, written out explicitly. dir="auto" cannot be used on them: the
- *    browser skips every child that has its own `dir`, so a container whose
- *    children are all marked would see no text and fall back to LTR.
+ *  - every block (p, h1-h6, th, td, ul, ol, blockquote, table) gets the
+ *    direction of most of its words, written out explicitly. Not the first
+ *    letter, which is what dir="auto" uses: a Hebrew paragraph that opens
+ *    with an English word ("**Bun:** ...") would turn left-to-right. A tie
+ *    goes to the first word. Words inside code are not counted.
  *  - list items are left unmarked so they follow their list.
  *  - code (pre / code) is never touched and stays left-to-right.
  *  - a `dir` that was already on an element (not set by this script) is kept.
@@ -17,13 +16,13 @@
  * Where they apply (each a "root"):
  *  - MARKDOWN: rendered markdown (replies, plans, reasoning). The rules above.
  *  - SENT_MESSAGE: the text of a message you sent. The rules above, and the
- *    root itself gets its first letter's direction, like a container.
+ *    root itself gets a direction the same way.
  *  - COMPOSER: the message box, a ProseMirror editor. Only its root gets
  *    dir="auto". ProseMirror ignores attribute changes on its root but
  *    rebuilds a line when an attribute inside it changes, which made typing
  *    stutter; the CSS half orders each line with `unicode-bidi: plaintext`.
- *  - NEXT_STEPS: the suggested next-step buttons. Each row gets its first
- *    letter's direction, and the CSS half mirrors its left-side layout.
+ *  - NEXT_STEPS: the suggested next-step buttons. Each row gets a direction
+ *    the same way, and the CSS half mirrors its left-side layout.
  *
  * It never observes attributes, so its own writes cannot re-trigger it, and
  * every entry point is wrapped so a failure can never break the app.
@@ -32,12 +31,10 @@
   "use strict";
 
   if (window.__traycerRtlAddon) return;
-  window.__traycerRtlAddon = { version: "1.2.0" };
+  window.__traycerRtlAddon = { version: "1.3.0" };
 
   var MARK = "data-rtl-addon";
-  var TEXT_BLOCKS = "p,h1,h2,h3,h4,h5,h6,th,td";
-  var CONTAINERS = "ul,ol,blockquote,table";
-  var ALL_BLOCKS = TEXT_BLOCKS + "," + CONTAINERS;
+  var BLOCKS = "p,h1,h2,h3,h4,h5,h6,th,td,ul,ol,blockquote,table";
 
   var MARKDOWN = ".md-prose";
   var SENT_MESSAGE = "[data-user-message-display] [data-chat-find-unit]";
@@ -54,19 +51,39 @@
   var RTL_LETTER =
     /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
-  /** Direction of the first letter in `el`'s text, or null when it has none. */
-  function firstStrongDirection(el) {
+  /**
+   * Direction of most of the words in `el`'s text (code not counted): "rtl",
+   * "ltr", or null when it has no letters. A tie goes to the first word.
+   */
+  function textDirection(el) {
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    var rtl = 0;
+    var ltr = 0;
+    var first = null;
     var node;
     while ((node = walker.nextNode())) {
+      var parent = node.parentElement;
+      if (parent && parent.closest("code,pre") !== null) continue;
       var text = node.nodeValue || "";
+      var inWord = false;
       for (var i = 0; i < text.length; i++) {
         var ch = String.fromCodePoint(text.codePointAt(i));
         if (ch.length === 2) i++;
-        if (LETTER.test(ch)) return RTL_LETTER.test(ch) ? "rtl" : "ltr";
+        if (!LETTER.test(ch)) {
+          inWord = false;
+          continue;
+        }
+        if (inWord) continue;
+        inWord = true;
+        var direction = RTL_LETTER.test(ch) ? "rtl" : "ltr";
+        if (first === null) first = direction;
+        if (direction === "rtl") rtl++;
+        else ltr++;
       }
     }
-    return null;
+    if (rtl > ltr) return "rtl";
+    if (ltr > rtl) return "ltr";
+    return first;
   }
 
   function isOurs(el) {
@@ -84,10 +101,10 @@
     el.setAttribute(MARK, "");
   }
 
-  /** Give `el` the direction of its first letter, or drop ours when it has none. */
-  function markByFirstLetter(el) {
+  /** Give `el` the direction of its words, or drop ours when it has none. */
+  function markByText(el) {
     if (isTheirs(el)) return;
-    var direction = firstStrongDirection(el);
+    var direction = textDirection(el);
     if (direction === null) {
       if (isOurs(el)) {
         el.removeAttribute("dir");
@@ -100,12 +117,9 @@
   }
 
   function applyBlockRules(root) {
-    var blocks = root.querySelectorAll(ALL_BLOCKS);
+    var blocks = root.querySelectorAll(BLOCKS);
     for (var i = 0; i < blocks.length; i++) {
-      var el = blocks[i];
-      if (el.closest(HANDS_OFF) !== null) continue;
-      if (el.matches(TEXT_BLOCKS)) markAuto(el);
-      else markByFirstLetter(el);
+      if (blocks[i].closest(HANDS_OFF) === null) markByText(blocks[i]);
     }
   }
 
@@ -115,9 +129,9 @@
     if (root.matches(COMPOSER)) {
       markAuto(root);
     } else if (root.matches(NEXT_STEPS)) {
-      for (var i = 0; i < root.children.length; i++) markByFirstLetter(root.children[i]);
+      for (var i = 0; i < root.children.length; i++) markByText(root.children[i]);
     } else if (root.matches(SENT_MESSAGE)) {
-      markByFirstLetter(root);
+      markByText(root);
       applyBlockRules(root);
     } else {
       applyBlockRules(root);
@@ -200,7 +214,7 @@
 
   // Exposed for the add-on's own tests; harmless in the app.
   window.__traycerRtlAddon.applyToRoot = applyToRoot;
-  window.__traycerRtlAddon.firstStrongDirection = firstStrongDirection;
+  window.__traycerRtlAddon.textDirection = textDirection;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
