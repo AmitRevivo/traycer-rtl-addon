@@ -14,20 +14,24 @@ $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here "lib.ps1")
 
-$dir = Resolve-TraycerDir $TraycerDir
-$renderer = Join-Path $dir "resources\renderer"
-$index = Join-Path $renderer "index.html"
+$t = Get-TraycerPaths $TraycerDir
 
-$html = [IO.File]::ReadAllText($index)
-if ($html -match [regex]::Escape($BeginMarker)) {
-  $html = Remove-AddonBlock $html
-  [IO.File]::WriteAllText($index, $html, (New-Object System.Text.UTF8Encoding $false))
-  Write-Host "Removed the add-on block from index.html"
-} else {
-  Write-Host "index.html has no add-on block (nothing to remove there)"
+$html = [IO.File]::ReadAllText($t.Index)
+switch (Get-BlockState $html) {
+  "ok" {
+    Write-TextAtomic $t.Index (Remove-AddonBlock $html)
+    Write-Host "Removed the add-on block from index.html"
+  }
+  "broken" {
+    throw "index.html has a damaged add-on block (one marker missing or doubled). Remove the lines between the rtl-addon markers by hand, or reinstall Traycer."
+  }
+  default { Write-Host "index.html has no add-on block (nothing to remove there)" }
 }
-foreach ($name in "rtl-addon.js", "rtl-addon.css") {
-  $p = Join-Path $renderer $name
+foreach ($name in $AddonFiles) {
+  $p = Join-Path $t.Renderer $name
   if (Test-Path $p) { Remove-Item $p -Force; Write-Host "Deleted $name" }
 }
+# Forget the install, so status.ps1 says NOT INSTALLED rather than WIPED.
+$last = Join-Path $here "last-install.json"
+if (Test-Path $last) { Remove-Item $last -Force }
 Write-Host "Done. Reload the Traycer window (Ctrl+R) or restart Traycer."

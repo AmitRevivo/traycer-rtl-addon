@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = readFileSync(path.join(here, "..", "src", "rtl-addon.js"), "utf8");
+const pkg = JSON.parse(readFileSync(path.join(here, "..", "package.json"), "utf8"));
 const require = createRequire(import.meta.url);
 const { JSDOM } = require(process.env.JSDOM_PATH ?? "jsdom");
 
@@ -52,7 +53,7 @@ const SAMPLE = `
 
 await test("text blocks get dir=auto", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("h1").getAttribute("dir"), "auto");
   assert.equal(d.querySelector("p").getAttribute("dir"), "auto");
@@ -62,7 +63,7 @@ await test("text blocks get dir=auto", async () => {
 
 await test("a Hebrew list is rtl and its items stay unmarked", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const ul = dom.window.document.querySelector("ul");
   assert.equal(ul.getAttribute("dir"), "rtl");
   for (const li of ul.querySelectorAll("li")) {
@@ -72,13 +73,13 @@ await test("a Hebrew list is rtl and its items stay unmarked", async () => {
 
 await test("an English list stays ltr even with a later Hebrew item", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   assert.equal(dom.window.document.querySelector("ol").getAttribute("dir"), "ltr");
 });
 
 await test("quote and table take their first letter's direction", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("blockquote").getAttribute("dir"), "rtl");
   assert.equal(d.querySelector("table").getAttribute("dir"), "rtl");
@@ -86,14 +87,14 @@ await test("quote and table take their first letter's direction", async () => {
 
 await test("a container with no letters keeps the inherited direction", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const lists = dom.window.document.querySelectorAll("ul");
   assert.equal(lists[1].getAttribute("dir"), null);
 });
 
 await test("code is never touched", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("pre").getAttribute("dir"), null);
   assert.equal(d.querySelector("pre code").getAttribute("dir"), null);
@@ -101,7 +102,7 @@ await test("code is never touched", async () => {
 
 await test("an existing dir is kept, and text outside .md-prose is ignored", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("#pre-set").getAttribute("dir"), "rtl");
   assert.equal(d.querySelector("#pre-set").hasAttribute("data-rtl-addon"), false);
@@ -110,31 +111,31 @@ await test("an existing dir is kept, and text outside .md-prose is ignored", asy
 
 await test("blocks added later (a new message) are handled", async () => {
   const dom = load(`<div id="host"></div>`);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   d.querySelector("#host").insertAdjacentHTML(
     "beforeend",
     `<div class="md-prose"><ul><li>שלום</li></ul></div>`,
   );
-  await frame(dom);
-  await frame(dom);
+  await frame();
+  await frame();
   assert.equal(d.querySelector("ul").getAttribute("dir"), "rtl");
 });
 
 await test("streaming: a list's direction follows text that arrives later", async () => {
   const dom = load(`<div class="md-prose"><ul><li id="item"></li></ul></div>`);
-  await frame(dom);
+  await frame();
   const d = dom.window.document;
   assert.equal(d.querySelector("ul").getAttribute("dir"), null);
   d.querySelector("#item").textContent = "שלום עולם";
-  await frame(dom);
-  await frame(dom);
+  await frame();
+  await frame();
   assert.equal(d.querySelector("ul").getAttribute("dir"), "rtl");
 });
 
 await test("running twice is idempotent", async () => {
   const dom = load(SAMPLE);
-  await frame(dom);
+  await frame();
   const before = dom.window.document.body.innerHTML;
   dom.window.__traycerRtlAddon.applyToRoot(dom.window.document.querySelector(".md-prose"));
   assert.equal(dom.window.document.body.innerHTML, before);
@@ -143,9 +144,35 @@ await test("running twice is idempotent", async () => {
 await test("loading the script twice does not double-install", async () => {
   const dom = load(SAMPLE);
   dom.window.eval(script);
-  assert.equal(dom.window.__traycerRtlAddon.version, 2);
+  assert.equal(dom.window.__traycerRtlAddon.version, pkg.version);
 });
 
+await test("a container whose text loses its letters is unmarked", async () => {
+  const dom = load(`<div class="md-prose"><ul><li id="item">שלום</li></ul></div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("ul").getAttribute("dir"), "rtl");
+  d.querySelector("#item").textContent = "1 - 2";
+  await frame();
+  assert.equal(d.querySelector("ul").hasAttribute("dir"), false);
+  assert.equal(d.querySelector("ul").hasAttribute("data-rtl-addon"), false);
+});
+
+await test("a tooltip added under <body> does not re-process every root", async () => {
+  const dom = load(SAMPLE);
+  await frame();
+  const d = dom.window.document;
+  // Strip one of our marks; if the markdown root were re-processed it would
+  // come back.
+  d.querySelector("h1").removeAttribute("dir");
+  d.querySelector("h1").removeAttribute("data-rtl-addon");
+  d.body.appendChild(d.createElement("div")).textContent = "tooltip";
+  await frame();
+  assert.equal(d.querySelector("h1").hasAttribute("dir"), false);
+});
+
+// The message box, as Traycer 1.5.4 renders it: its own class list (no
+// `ProseMirror` class) and a data-composer-editor attribute.
 const COMPOSER = `<div data-chat-composer><div data-composer-editor class="block w-full" contenteditable="true"><p>שלום</p><p>hello</p></div></div>
 <div class="ProseMirror" contenteditable="true"><p id="other">שלום</p></div>`;
 
@@ -158,23 +185,80 @@ await test("message box: only the editor root gets dir=auto", async () => {
   assert.ok(marked.every((el) => el.matches("[data-composer-editor],.ProseMirror") && el.getAttribute("dir") === "auto"));
 });
 
-await test("sent message bubble gets dir=auto", async () => {
-  const dom = load(`<div data-user-message-display><div data-chat-find-unit>שלום עולם</div></div><div data-chat-find-unit>x</div>`);
+await test("message box: typing a new line marks nothing inside (no stutter)", async () => {
+  const dom = load(COMPOSER);
   await frame();
   const d = dom.window.document;
-  assert.equal(d.querySelector("[data-user-message-display] [data-chat-find-unit]").getAttribute("dir"), "auto");
+  const box = d.querySelector("[data-composer-editor]");
+  box.appendChild(d.createElement("p")).textContent = "שורה חדשה";
+  box.insertAdjacentHTML("beforeend", "<ul><li>פריט</li></ul>");
+  box.querySelector("p").firstChild.appendData(" עוד");
+  await frame();
+  assert.equal(box.querySelectorAll("[dir]").length, 0);
+});
+
+await test("an editable artifact (md-prose + ProseMirror) is treated as an editor", async () => {
+  const dom = load(`<div class="md-prose ProseMirror" contenteditable="true"><p>שלום</p><ul><li>א</li></ul></div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector(".md-prose").getAttribute("dir"), "auto");
+  assert.equal(d.querySelectorAll(".md-prose [dir]").length, 0);
+});
+
+await test("a read-only artifact (md-prose + ProseMirror) gets the markdown rules", async () => {
+  const dom = load(`<div class="md-prose ProseMirror" contenteditable="false"><p>שלום</p></div>`);
+  await frame();
+  assert.equal(dom.window.document.querySelector("p").getAttribute("dir"), "auto");
+});
+
+await test("sent message: plain text gets its first letter's direction", async () => {
+  const dom = load(`<div data-user-message-display><div data-chat-find-unit><div><p>שלום עולם</p></div></div></div><div data-chat-find-unit>x</div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("[data-user-message-display] [data-chat-find-unit]").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("[data-user-message-display] p").getAttribute("dir"), "auto");
   assert.equal(d.querySelector("body > [data-chat-find-unit]").hasAttribute("dir"), false);
 });
 
-await test("next-step rows take their first letter's direction", async () => {
-  const dom = load(`<div data-testid="traycer-next-steps">
-    <div class="group/next-step"><button><svg data-icon="inline-start"></svg><span>תעשה push ל-GitHub</span></button><button class="absolute right-1.5"></button></div>
-    <div class="group/next-step"><button><span>Run the tests</span></button></div>
-  </div>`);
+await test("sent message: lists and quotes follow the markdown rules", async () => {
+  const dom = load(`<div data-user-message-display><div data-chat-find-unit><div>
+    <ul class="list-disc pl-5"><li>טמפרטורה</li><li>Z offset</li></ul>
+    <blockquote class="border-l-2 pl-3"><p>ציטוט</p></blockquote>
+    <pre><code>const x = 1</code></pre>
+  </div></div></div>`);
   await frame();
-  const rows = dom.window.document.querySelectorAll("[data-testid=traycer-next-steps] > div");
-  assert.equal(rows[0].getAttribute("dir"), "rtl");
-  assert.equal(rows[1].getAttribute("dir"), "ltr");
+  const d = dom.window.document;
+  assert.equal(d.querySelector("[data-chat-find-unit]").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("ul").getAttribute("dir"), "rtl");
+  for (const li of d.querySelectorAll("li")) assert.equal(li.hasAttribute("dir"), false);
+  assert.equal(d.querySelector("blockquote").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("pre").hasAttribute("dir"), false);
+});
+
+const NEXT_STEPS = `<div data-testid="traycer-next-steps">
+  <div id="a"><button><svg data-icon="inline-start"></svg><span>תעשה push ל-GitHub</span></button><button class="absolute right-1.5"></button></div>
+  <div id="b"><button><span>Run the tests</span></button></div>
+  <div id="c"><button><span>1 - 2</span></button></div>
+  <div id="d" dir="ltr"><button><span>שלום</span></button></div>
+</div>`;
+
+await test("next-step rows take their first letter's direction", async () => {
+  const dom = load(NEXT_STEPS);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("#a").getAttribute("dir"), "rtl");
+  assert.equal(d.querySelector("#b").getAttribute("dir"), "ltr");
+  assert.equal(d.querySelector("#c").hasAttribute("dir"), false);
+  assert.equal(d.querySelector("#d").getAttribute("dir"), "ltr");
+});
+
+await test("a next-step row follows a text change", async () => {
+  const dom = load(NEXT_STEPS);
+  await frame();
+  const d = dom.window.document;
+  d.querySelector("#b span").textContent = "בדיקות";
+  await frame();
+  assert.equal(d.querySelector("#b").getAttribute("dir"), "rtl");
 });
 
 console.log(failed === 0 ? "\nall passed" : `\n${failed} failed`);

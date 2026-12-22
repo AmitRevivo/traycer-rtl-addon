@@ -1,11 +1,8 @@
 /*
- * Traycer RTL add-on  (version 2)
+ * Traycer RTL add-on - behaviour half. See README.md.
  *
- * Makes right-to-left text (Hebrew, Arabic, ...) lay out right-to-left in
- * Traycer's rendered markdown (the assistant's replies, plans, reasoning),
- * block by block. It is a runtime stand-in for the source fix kept in the
- * `traycer-rtl` clone (branch `feat/rtl-auto-direction`); the rules are the
- * same as that fix's `rehype-auto-direction` plugin:
+ * Makes right-to-left text (Hebrew, Arabic, ...) lay out right-to-left in the
+ * Traycer desktop app by setting HTML `dir` attributes. The rules:
  *
  *  - text blocks (p, h1-h6, th, td) get dir="auto": the browser picks each
  *    block's direction from its own first strong letter.
@@ -17,40 +14,41 @@
  *  - code (pre / code) is never touched and stays left-to-right.
  *  - a `dir` that was already on an element (not set by this script) is kept.
  *
- * Two plain-text surfaces are handled too:
- *  - the message box (ProseMirror, marked `data-composer-editor`): only its
- *    root gets dir="auto". ProseMirror ignores attribute changes on its root
- *    but rebuilds a line when one inside it changes, so the lines themselves
- *    are left to the CSS half (`unicode-bidi: plaintext`).
- *  - the text of a sent message: its blocks get dir="auto".
- *  - suggested next-step buttons: each row gets its first letter's direction.
+ * Where they apply (each a "root"):
+ *  - MARKDOWN: rendered markdown (replies, plans, reasoning). The rules above.
+ *  - SENT_MESSAGE: the text of a message you sent. The rules above, and the
+ *    root itself gets its first letter's direction, like a container.
+ *  - COMPOSER: the message box, a ProseMirror editor. Only its root gets
+ *    dir="auto". ProseMirror ignores attribute changes on its root but
+ *    rebuilds a line when an attribute inside it changes, which made typing
+ *    stutter; the CSS half orders each line with `unicode-bidi: plaintext`.
+ *  - NEXT_STEPS: the suggested next-step buttons. Each row gets its first
+ *    letter's direction, and the CSS half mirrors its left-side layout.
  *
- * It only reads and sets `dir` attributes inside these roots. It never
- * observes attributes, so its own writes cannot re-trigger it. Everything is
- * wrapped so a failure can never break the app.
+ * It never observes attributes, so its own writes cannot re-trigger it, and
+ * every entry point is wrapped so a failure can never break the app.
  */
 (function () {
   "use strict";
 
   if (window.__traycerRtlAddon) return;
-  window.__traycerRtlAddon = { version: 2 };
+  window.__traycerRtlAddon = { version: "1.2.0" };
 
   var MARK = "data-rtl-addon";
   var TEXT_BLOCKS = "p,h1,h2,h3,h4,h5,h6,th,td";
   var CONTAINERS = "ul,ol,blockquote,table";
   var ALL_BLOCKS = TEXT_BLOCKS + "," + CONTAINERS;
-  // The text of a sent message (plain text, not markdown).
-  var BUBBLE = "[data-user-message-display] [data-chat-find-unit]";
-  // The message box (ProseMirror). Only its root element is marked:
-  // ProseMirror ignores attribute changes on its root, but rebuilds a line
-  // when an attribute inside it changes (that made typing stutter). The CSS
-  // half orders each line on its own; the root's dir="auto" sets alignment.
-  // Traycer replaces ProseMirror's own class, so match its data attribute too.
-  var PM_ROOT = "[data-composer-editor][contenteditable='true'],.ProseMirror[contenteditable='true']";
-  var EDITOR = BUBBLE;
-  // Suggested next-step buttons under a reply.
+
+  var MARKDOWN = ".md-prose";
+  var SENT_MESSAGE = "[data-user-message-display] [data-chat-find-unit]";
+  // Traycer sets its own class list on the message box, which drops
+  // ProseMirror's `ProseMirror` class, so match its data attribute too.
+  var COMPOSER =
+    "[data-composer-editor][contenteditable='true'],.ProseMirror[contenteditable='true']";
   var NEXT_STEPS = "[data-testid='traycer-next-steps']";
-  var ROOTS = ".md-prose," + BUBBLE + "," + PM_ROOT + "," + NEXT_STEPS;
+  var ROOTS = [MARKDOWN, SENT_MESSAGE, COMPOSER, NEXT_STEPS].join(",");
+  // Blocks under these are never marked: code, and live editors (see COMPOSER).
+  var HANDS_OFF = "pre," + COMPOSER;
 
   var LETTER = /\p{L}/u;
   var RTL_LETTER =
@@ -71,87 +69,58 @@
     return null;
   }
 
-  function insidePre(el) {
-    return el.closest("pre") !== null;
+  function isOurs(el) {
+    return el.hasAttribute(MARK);
   }
 
-  // Sent-message bubble: every block gets dir="auto".
-  function applyToEditor(root) {
-    if (root.matches(BUBBLE) && !root.hasAttribute("dir")) {
-      root.setAttribute("dir", "auto");
-      root.setAttribute(MARK, "");
-    }
-    var blocks = root.querySelectorAll(TEXT_BLOCKS + ",li");
-    for (var i = 0; i < blocks.length; i++) {
-      var el = blocks[i];
-      if (el.closest("pre") !== null) continue;
-      if (el.hasAttribute("dir")) continue;
-      el.setAttribute("dir", "auto");
+  /** Someone else's explicit dir wins. */
+  function isTheirs(el) {
+    return el.hasAttribute("dir") && !isOurs(el);
+  }
+
+  function markAuto(el) {
+    if (isOurs(el) || isTheirs(el)) return;
+    el.setAttribute("dir", "auto");
+    el.setAttribute(MARK, "");
+  }
+
+  /** Give `el` the direction of its first letter, or drop ours when it has none. */
+  function markByFirstLetter(el) {
+    if (isTheirs(el)) return;
+    var direction = firstStrongDirection(el);
+    if (direction === null) {
+      if (isOurs(el)) {
+        el.removeAttribute("dir");
+        el.removeAttribute(MARK);
+      }
+    } else if (el.getAttribute("dir") !== direction) {
+      el.setAttribute("dir", direction);
       el.setAttribute(MARK, "");
     }
   }
 
-  // Each next-step row gets the direction of its own first letter, written
-  // out, so the CSS half can mirror its hard-coded left layout.
-  function applyToNextSteps(root) {
-    for (var i = 0; i < root.children.length; i++) {
-      var row = root.children[i];
-      if (row.hasAttribute("dir") && !row.hasAttribute(MARK)) continue;
-      var direction = firstStrongDirection(row);
-      if (direction === null) {
-        if (row.hasAttribute(MARK)) {
-          row.removeAttribute("dir");
-          row.removeAttribute(MARK);
-        }
-      } else if (row.getAttribute("dir") !== direction) {
-        row.setAttribute("dir", direction);
-        row.setAttribute(MARK, "");
-      }
+  function applyBlockRules(root) {
+    var blocks = root.querySelectorAll(ALL_BLOCKS);
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if (el.closest(HANDS_OFF) !== null) continue;
+      if (el.matches(TEXT_BLOCKS)) markAuto(el);
+      else markByFirstLetter(el);
     }
   }
 
   function applyToRoot(root) {
-    if (root.matches(NEXT_STEPS)) {
-      applyToNextSteps(root);
-      return;
-    }
-    if (root.matches(PM_ROOT)) {
-      if (!root.hasAttribute("dir")) {
-        root.setAttribute("dir", "auto");
-        root.setAttribute(MARK, "");
-      }
-      return;
-    }
-    if (root.matches(EDITOR)) {
-      applyToEditor(root);
-      return;
-    }
-    var blocks = root.querySelectorAll(ALL_BLOCKS);
-    for (var i = 0; i < blocks.length; i++) {
-      var el = blocks[i];
-      if (insidePre(el)) continue;
-      var ours = el.hasAttribute(MARK);
-      // Someone else's explicit dir wins.
-      if (el.hasAttribute("dir") && !ours) continue;
-
-      if (el.matches(TEXT_BLOCKS)) {
-        if (!ours) {
-          el.setAttribute("dir", "auto");
-          el.setAttribute(MARK, "");
-        }
-        continue;
-      }
-
-      var direction = firstStrongDirection(el);
-      if (direction === null) {
-        if (ours) {
-          el.removeAttribute("dir");
-          el.removeAttribute(MARK);
-        }
-      } else if (el.getAttribute("dir") !== direction) {
-        el.setAttribute("dir", direction);
-        el.setAttribute(MARK, "");
-      }
+    // COMPOSER first: Traycer's artifact editor is both `.md-prose` and a
+    // ProseMirror editor, and the markdown rules must not write inside it.
+    if (root.matches(COMPOSER)) {
+      markAuto(root);
+    } else if (root.matches(NEXT_STEPS)) {
+      for (var i = 0; i < root.children.length; i++) markByFirstLetter(root.children[i]);
+    } else if (root.matches(SENT_MESSAGE)) {
+      markByFirstLetter(root);
+      applyBlockRules(root);
+    } else {
+      applyBlockRules(root);
     }
   }
 
@@ -181,17 +150,37 @@
     setTimeout(flush, 16);
   }
 
-  function collect(node) {
+  /**
+   * Queue the root that holds `node`. With `searchInside` (a node that was
+   * just added), also queue the roots inside it. A mutation's target is only
+   * looked up, never searched: it can be <body>, and searching it would
+   * re-process every root on the page whenever a tooltip opens.
+   */
+  function collect(node, searchInside) {
     var element = node.nodeType === 1 ? node : node.parentElement;
     if (!element) return;
-    var host = element.closest(ROOTS);
-    if (host) {
-      schedule(host);
+    var root = element.closest(ROOTS);
+    if (root) {
+      schedule(root);
       return;
     }
-    if (node.nodeType === 1) {
+    if (searchInside && node.nodeType === 1) {
       var inner = node.querySelectorAll(ROOTS);
       for (var i = 0; i < inner.length; i++) schedule(inner[i]);
+    }
+  }
+
+  function onMutations(mutations) {
+    try {
+      for (var m = 0; m < mutations.length; m++) {
+        var mutation = mutations[m];
+        collect(mutation.target, false);
+        for (var n = 0; n < mutation.addedNodes.length; n++) {
+          collect(mutation.addedNodes[n], true);
+        }
+      }
+    } catch (error) {
+      /* never break the app */
     }
   }
 
@@ -199,19 +188,7 @@
     try {
       var existing = document.querySelectorAll(ROOTS);
       for (var i = 0; i < existing.length; i++) schedule(existing[i]);
-      new MutationObserver(function (mutations) {
-        for (var m = 0; m < mutations.length; m++) {
-          var mutation = mutations[m];
-          if (mutation.type === "characterData") {
-            collect(mutation.target);
-          } else {
-            collect(mutation.target);
-            for (var n = 0; n < mutation.addedNodes.length; n++) {
-              collect(mutation.addedNodes[n]);
-            }
-          }
-        }
-      }).observe(document.documentElement, {
+      new MutationObserver(onMutations).observe(document.documentElement, {
         childList: true,
         subtree: true,
         characterData: true,
@@ -223,7 +200,6 @@
 
   // Exposed for the add-on's own tests; harmless in the app.
   window.__traycerRtlAddon.applyToRoot = applyToRoot;
-  window.__traycerRtlAddon.applyToEditor = applyToEditor;
   window.__traycerRtlAddon.firstStrongDirection = firstStrongDirection;
 
   if (document.readyState === "loading") {

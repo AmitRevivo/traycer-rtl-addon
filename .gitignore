@@ -4,6 +4,5 @@ last-install.json
 HANDOFF.md
 # Tooling
 node_modules/
-package-lock.json
 *.bak
 .DS_Store

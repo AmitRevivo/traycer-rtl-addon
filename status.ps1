@@ -11,41 +11,51 @@ $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here "lib.ps1")
 
-$dir = Resolve-TraycerDir $TraycerDir
-$renderer = Join-Path $dir "resources\renderer"
-$index = Join-Path $renderer "index.html"
-$version = Get-TraycerVersion $dir
+$t = Get-TraycerPaths $TraycerDir
 
-$block = ([IO.File]::ReadAllText($index)) -match [regex]::Escape($BeginMarker)
-$jsPath = Join-Path $renderer "rtl-addon.js"
-$cssPath = Join-Path $renderer "rtl-addon.css"
-$jsThere = Test-Path $jsPath
-$cssThere = Test-Path $cssPath
-$jsCurrent = $jsThere -and ((Get-FileHash $jsPath).Hash -eq (Get-FileHash (Join-Path $here "src\rtl-addon.js")).Hash)
-$cssCurrent = $cssThere -and ((Get-FileHash $cssPath).Hash -eq (Get-FileHash (Join-Path $here "src\rtl-addon.css")).Hash)
+$block = Get-BlockState ([IO.File]::ReadAllText($t.Index))
+$anyFile = $false
+$allCurrent = $true
+$rows = @()
+foreach ($name in $AddonFiles) {
+  $p = Join-Path $t.Renderer $name
+  $there = Test-Path $p
+  $current = $there -and ((Get-FileHash $p).Hash -eq (Get-FileHash (Join-Path $here "src\$name")).Hash)
+  if ($there) { $anyFile = $true }
+  if (-not $current) { $allCurrent = $false }
+  $rows += ("{0,-22}: {1}  (matches src: {2})" -f "$name present", $there, $current)
+}
 
 $last = $null
 $lastPath = Join-Path $here "last-install.json"
 if (Test-Path $lastPath) { $last = Get-Content $lastPath -Raw | ConvertFrom-Json }
 
-Write-Host "Traycer folder        : $dir"
-Write-Host "Traycer version now   : $version"
+Write-Host "Traycer folder        : $($t.Dir)"
+Write-Host "Traycer version now   : $($t.Version)"
 if ($last) {
   Write-Host "Add-on installed on   : $($last.traycerVersion)  ($($last.installedAt))"
 }
-Write-Host "index.html has block  : $block"
-Write-Host "rtl-addon.js present  : $jsThere  (matches src: $jsCurrent)"
-Write-Host "rtl-addon.css present : $cssThere  (matches src: $cssCurrent)"
+Write-Host "index.html block      : $block"
+$rows | ForEach-Object { Write-Host $_ }
 Write-Host ""
 
-if ($block -and $jsCurrent -and $cssCurrent) {
+$install = "powershell -ExecutionPolicy Bypass -File `"$here\install.ps1`""
+if ($block -eq "ok" -and $allCurrent) {
   Write-Host "ACTIVE. If text still looks wrong, reload the Traycer window (Ctrl+R)." -ForegroundColor Green
-} elseif (-not $block -and -not $jsThere -and $last) {
-  Write-Host "WIPED (most likely a Traycer update replaced the app files)." -ForegroundColor Yellow
-  Write-Host "Fix: powershell -ExecutionPolicy Bypass -File `"$here\install.ps1`""
-} elseif (-not $block -and -not $jsThere) {
-  Write-Host "NOT INSTALLED." -ForegroundColor Yellow
-  Write-Host "Install: powershell -ExecutionPolicy Bypass -File `"$here\install.ps1`""
+} elseif ($block -eq "broken") {
+  Write-Host "DAMAGED. index.html has only part of the add-on block; see Troubleshooting in README.md." -ForegroundColor Red
+} elseif ($block -eq "none" -and -not $anyFile) {
+  if ($last -and "$($last.traycerVersion)" -ne "$($t.Version)") {
+    Write-Host "WIPED by the Traycer update from $($last.traycerVersion) to $($t.Version)." -ForegroundColor Yellow
+    Write-Host "Fix: $install"
+  } elseif ($last) {
+    Write-Host "MISSING. Installed on this same version, but the files are gone (Traycer repaired or reinstalled?)." -ForegroundColor Yellow
+    Write-Host "Fix: $install"
+  } else {
+    Write-Host "NOT INSTALLED." -ForegroundColor Yellow
+    Write-Host "Install: $install"
+  }
 } else {
-  Write-Host "PARTIAL or OUT OF DATE. Re-run install.ps1." -ForegroundColor Yellow
+  Write-Host "PARTIAL or OUT OF DATE." -ForegroundColor Yellow
+  Write-Host "Fix: $install"
 }

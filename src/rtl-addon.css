@@ -1,16 +1,18 @@
 /*
- * Traycer RTL add-on - style half (version 1). See rtl-addon.js.
+ * Traycer RTL add-on - style half. See rtl-addon.js and README.md.
  *
- * Traycer's markdown tables hard-code the LEFT side: header cells are
- * `text-align: left` and every cell draws its divider with `border-right`.
- * In a right-to-left table that puts the header text and the dividers on the
- * wrong side. These rules use the writing direction's start / end instead; in
- * a left-to-right table start is left and end is right, so nothing changes
- * there. This file is unlayered, so it beats Tailwind's layered `.text-left`
- * regardless of specificity.
- *
- * Lists and quotes need no CSS: Traycer's typography already spaces them with
- * logical padding / border, so they follow the `dir` set by rtl-addon.js.
+ * Traycer's styles hard-code the LEFT side in a few places. These rules swap
+ * them for the writing direction's start / end (or, where a dir="rtl" is
+ * known, mirror them), so a left-to-right block looks exactly as before.
+ * This file is unlayered, so it beats Tailwind's layered utilities regardless
+ * of specificity. Where a rule sets a physical side to 0 and then a logical
+ * one, the logical one comes second on purpose: in a left-to-right block both
+ * name the left side, and the later declaration wins.
+ */
+
+/*
+ * Markdown tables: header cells are `text-align: left` and every cell draws
+ * its divider with `border-right`.
  */
 .md-prose th.traycer-md-th.text-left {
   text-align: start;
@@ -23,28 +25,37 @@
 }
 
 /*
- * Message box (ProseMirror; Traycer marks it data-composer-editor). Set in CSS, never as a dir attribute: ProseMirror
- * reacts to DOM edits by rebuilding the line, which made typing stutter.
- * plaintext = each line picks its direction from its own first letter.
+ * Message box. Each line orders itself by its own first letter; the box's
+ * alignment comes from dir="auto" on its root (rtl-addon.js). This is CSS, not
+ * a dir on each line, because ProseMirror rebuilds a line whenever an
+ * attribute inside it changes, which made typing stutter.
  */
-[data-composer-editor] p,
-[data-composer-editor] li,
-[data-composer-editor] h1,
-[data-composer-editor] h2,
-[data-composer-editor] h3,
-[data-composer-editor] h4,
-[data-composer-editor] h5,
-[data-composer-editor] h6,
-.ProseMirror p,
-.ProseMirror li,
-.ProseMirror h1,
-.ProseMirror h2,
-.ProseMirror h3,
-.ProseMirror h4,
-.ProseMirror h5,
-.ProseMirror h6 {
+:is([data-composer-editor], .ProseMirror) :is(p, li, h1, h2, h3, h4, h5, h6) {
   unicode-bidi: plaintext;
   text-align: start;
+}
+
+/*
+ * Lists and quotes in the message box (`padding-left: 1.5rem`, quote bar
+ * `border-left` + `padding-left: .75rem`) and in a sent message (`pl-5`,
+ * `border-l-2 pl-3`). In a right-to-left box the bullets would sit in the
+ * right edge with no room, and be clipped.
+ */
+:is([data-composer-editor], [data-user-message-display]) :is(ul, ol) {
+  padding-left: 0;
+  padding-inline-start: 1.5rem;
+}
+
+[data-user-message-display] :is(ul, ol) {
+  padding-inline-start: 1.25rem;
+}
+
+:is([data-composer-editor], [data-user-message-display]) blockquote {
+  border-left-width: 0;
+  border-inline-start-width: 2px;
+  border-inline-start-style: solid;
+  padding-left: 0;
+  padding-inline-start: 0.75rem;
 }
 
 /*
@@ -55,13 +66,13 @@
  */
 [data-testid="traycer-next-steps"] > [dir="rtl"] > button:first-child {
   text-align: right;
-  padding-left: 2.5rem;
-  padding-right: 0.25rem;
+  padding-left: 2.5rem; /* pr-10 */
+  padding-right: 0.25rem; /* pl-1 */
 }
 
 [data-testid="traycer-next-steps"] > [dir="rtl"] [class~="right-1.5"] {
   right: auto;
-  left: 0.375rem;
+  left: 0.375rem; /* right-1.5 */
 }
 
 [data-testid="traycer-next-steps"] > [dir="rtl"] svg[data-icon="inline-start"] {
