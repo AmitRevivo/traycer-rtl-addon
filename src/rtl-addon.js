@@ -23,6 +23,7 @@
  *    but rebuilds a line when one inside it changes, so the lines themselves
  *    are left to the CSS half (`unicode-bidi: plaintext`).
  *  - the text of a sent message: its blocks get dir="auto".
+ *  - suggested next-step buttons: each row gets its first letter's direction.
  *
  * It only reads and sets `dir` attributes inside these roots. It never
  * observes attributes, so its own writes cannot re-trigger it. Everything is
@@ -47,7 +48,9 @@
   // Traycer replaces ProseMirror's own class, so match its data attribute too.
   var PM_ROOT = "[data-composer-editor][contenteditable='true'],.ProseMirror[contenteditable='true']";
   var EDITOR = BUBBLE;
-  var ROOTS = ".md-prose," + BUBBLE + "," + PM_ROOT;
+  // Suggested next-step buttons under a reply.
+  var NEXT_STEPS = "[data-testid='traycer-next-steps']";
+  var ROOTS = ".md-prose," + BUBBLE + "," + PM_ROOT + "," + NEXT_STEPS;
 
   var LETTER = /\p{L}/u;
   var RTL_LETTER =
@@ -88,7 +91,30 @@
     }
   }
 
+  // Each next-step row gets the direction of its own first letter, written
+  // out, so the CSS half can mirror its hard-coded left layout.
+  function applyToNextSteps(root) {
+    for (var i = 0; i < root.children.length; i++) {
+      var row = root.children[i];
+      if (row.hasAttribute("dir") && !row.hasAttribute(MARK)) continue;
+      var direction = firstStrongDirection(row);
+      if (direction === null) {
+        if (row.hasAttribute(MARK)) {
+          row.removeAttribute("dir");
+          row.removeAttribute(MARK);
+        }
+      } else if (row.getAttribute("dir") !== direction) {
+        row.setAttribute("dir", direction);
+        row.setAttribute(MARK, "");
+      }
+    }
+  }
+
   function applyToRoot(root) {
+    if (root.matches(NEXT_STEPS)) {
+      applyToNextSteps(root);
+      return;
+    }
     if (root.matches(PM_ROOT)) {
       if (!root.hasAttribute("dir")) {
         root.setAttribute("dir", "auto");

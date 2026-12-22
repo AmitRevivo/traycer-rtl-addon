@@ -166,5 +166,16 @@ await test("sent message bubble gets dir=auto", async () => {
   assert.equal(d.querySelector("body > [data-chat-find-unit]").hasAttribute("dir"), false);
 });
 
+await test("next-step rows take their first letter's direction", async () => {
+  const dom = load(`<div data-testid="traycer-next-steps">
+    <div class="group/next-step"><button><svg data-icon="inline-start"></svg><span>תעשה push ל-GitHub</span></button><button class="absolute right-1.5"></button></div>
+    <div class="group/next-step"><button><span>Run the tests</span></button></div>
+  </div>`);
+  await frame();
+  const rows = dom.window.document.querySelectorAll("[data-testid=traycer-next-steps] > div");
+  assert.equal(rows[0].getAttribute("dir"), "rtl");
+  assert.equal(rows[1].getAttribute("dir"), "ltr");
+});
+
 console.log(failed === 0 ? "\nall passed" : `\n${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
