@@ -143,7 +143,27 @@ await test("running twice is idempotent", async () => {
 await test("loading the script twice does not double-install", async () => {
   const dom = load(SAMPLE);
   dom.window.eval(script);
-  assert.equal(dom.window.__traycerRtlAddon.version, 1);
+  assert.equal(dom.window.__traycerRtlAddon.version, 2);
+});
+
+const COMPOSER = `<div data-chat-composer><div data-composer-editor class="block w-full" contenteditable="true"><p>שלום</p><p>hello</p></div></div>
+<div class="ProseMirror" contenteditable="true"><p id="other">שלום</p></div>`;
+
+await test("message box: only the editor root gets dir=auto", async () => {
+  const dom = load(COMPOSER);
+  await frame();
+  const d = dom.window.document;
+  const marked = [...d.querySelectorAll("[dir]")];
+  assert.equal(marked.length, 2);
+  assert.ok(marked.every((el) => el.matches("[data-composer-editor],.ProseMirror") && el.getAttribute("dir") === "auto"));
+});
+
+await test("sent message bubble gets dir=auto", async () => {
+  const dom = load(`<div data-user-message-display><div data-chat-find-unit>שלום עולם</div></div><div data-chat-find-unit>x</div>`);
+  await frame();
+  const d = dom.window.document;
+  assert.equal(d.querySelector("[data-user-message-display] [data-chat-find-unit]").getAttribute("dir"), "auto");
+  assert.equal(d.querySelector("body > [data-chat-find-unit]").hasAttribute("dir"), false);
 });
 
 console.log(failed === 0 ? "\nall passed" : `\n${failed} failed`);

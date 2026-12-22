@@ -21,3 +21,28 @@
   border-right: 0;
   border-inline-end: 1px solid var(--traycer-code-border, #7f7f7f4d);
 }
+
+/*
+ * Message box (ProseMirror; Traycer marks it data-composer-editor). Set in CSS, never as a dir attribute: ProseMirror
+ * reacts to DOM edits by rebuilding the line, which made typing stutter.
+ * plaintext = each line picks its direction from its own first letter.
+ */
+[data-composer-editor] p,
+[data-composer-editor] li,
+[data-composer-editor] h1,
+[data-composer-editor] h2,
+[data-composer-editor] h3,
+[data-composer-editor] h4,
+[data-composer-editor] h5,
+[data-composer-editor] h6,
+.ProseMirror p,
+.ProseMirror li,
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3,
+.ProseMirror h4,
+.ProseMirror h5,
+.ProseMirror h6 {
+  unicode-bidi: plaintext;
+  text-align: start;
+}

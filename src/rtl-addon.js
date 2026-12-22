@@ -1,5 +1,5 @@
 /*
- * Traycer RTL add-on  (version 1)
+ * Traycer RTL add-on  (version 2)
  *
  * Makes right-to-left text (Hebrew, Arabic, ...) lay out right-to-left in
  * Traycer's rendered markdown (the assistant's replies, plans, reasoning),
@@ -17,7 +17,14 @@
  *  - code (pre / code) is never touched and stays left-to-right.
  *  - a `dir` that was already on an element (not set by this script) is kept.
  *
- * It only reads and sets `dir` attributes inside `.md-prose` roots. It never
+ * Two plain-text surfaces are handled too:
+ *  - the message box (ProseMirror, marked `data-composer-editor`): only its
+ *    root gets dir="auto". ProseMirror ignores attribute changes on its root
+ *    but rebuilds a line when one inside it changes, so the lines themselves
+ *    are left to the CSS half (`unicode-bidi: plaintext`).
+ *  - the text of a sent message: its blocks get dir="auto".
+ *
+ * It only reads and sets `dir` attributes inside these roots. It never
  * observes attributes, so its own writes cannot re-trigger it. Everything is
  * wrapped so a failure can never break the app.
  */
@@ -25,12 +32,22 @@
   "use strict";
 
   if (window.__traycerRtlAddon) return;
-  window.__traycerRtlAddon = { version: 1 };
+  window.__traycerRtlAddon = { version: 2 };
 
   var MARK = "data-rtl-addon";
   var TEXT_BLOCKS = "p,h1,h2,h3,h4,h5,h6,th,td";
   var CONTAINERS = "ul,ol,blockquote,table";
   var ALL_BLOCKS = TEXT_BLOCKS + "," + CONTAINERS;
+  // The text of a sent message (plain text, not markdown).
+  var BUBBLE = "[data-user-message-display] [data-chat-find-unit]";
+  // The message box (ProseMirror). Only its root element is marked:
+  // ProseMirror ignores attribute changes on its root, but rebuilds a line
+  // when an attribute inside it changes (that made typing stutter). The CSS
+  // half orders each line on its own; the root's dir="auto" sets alignment.
+  // Traycer replaces ProseMirror's own class, so match its data attribute too.
+  var PM_ROOT = "[data-composer-editor][contenteditable='true'],.ProseMirror[contenteditable='true']";
+  var EDITOR = BUBBLE;
+  var ROOTS = ".md-prose," + BUBBLE + "," + PM_ROOT;
 
   var LETTER = /\p{L}/u;
   var RTL_LETTER =
@@ -55,7 +72,34 @@
     return el.closest("pre") !== null;
   }
 
+  // Sent-message bubble: every block gets dir="auto".
+  function applyToEditor(root) {
+    if (root.matches(BUBBLE) && !root.hasAttribute("dir")) {
+      root.setAttribute("dir", "auto");
+      root.setAttribute(MARK, "");
+    }
+    var blocks = root.querySelectorAll(TEXT_BLOCKS + ",li");
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if (el.closest("pre") !== null) continue;
+      if (el.hasAttribute("dir")) continue;
+      el.setAttribute("dir", "auto");
+      el.setAttribute(MARK, "");
+    }
+  }
+
   function applyToRoot(root) {
+    if (root.matches(PM_ROOT)) {
+      if (!root.hasAttribute("dir")) {
+        root.setAttribute("dir", "auto");
+        root.setAttribute(MARK, "");
+      }
+      return;
+    }
+    if (root.matches(EDITOR)) {
+      applyToEditor(root);
+      return;
+    }
     var blocks = root.querySelectorAll(ALL_BLOCKS);
     for (var i = 0; i < blocks.length; i++) {
       var el = blocks[i];
@@ -114,20 +158,20 @@
   function collect(node) {
     var element = node.nodeType === 1 ? node : node.parentElement;
     if (!element) return;
-    var host = element.closest(".md-prose");
+    var host = element.closest(ROOTS);
     if (host) {
       schedule(host);
       return;
     }
     if (node.nodeType === 1) {
-      var inner = node.querySelectorAll(".md-prose");
+      var inner = node.querySelectorAll(ROOTS);
       for (var i = 0; i < inner.length; i++) schedule(inner[i]);
     }
   }
 
   function start() {
     try {
-      var existing = document.querySelectorAll(".md-prose");
+      var existing = document.querySelectorAll(ROOTS);
       for (var i = 0; i < existing.length; i++) schedule(existing[i]);
       new MutationObserver(function (mutations) {
         for (var m = 0; m < mutations.length; m++) {
@@ -153,6 +197,7 @@
 
   // Exposed for the add-on's own tests; harmless in the app.
   window.__traycerRtlAddon.applyToRoot = applyToRoot;
+  window.__traycerRtlAddon.applyToEditor = applyToEditor;
   window.__traycerRtlAddon.firstStrongDirection = firstStrongDirection;
 
   if (document.readyState === "loading") {

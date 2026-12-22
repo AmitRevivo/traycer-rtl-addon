@@ -29,7 +29,10 @@ function Resolve-TraycerDir([string]$given) {
     if (Test-Path (Join-Path $given "Traycer.exe")) { return (Resolve-Path $given).Path }
     throw "No Traycer.exe in $given"
   }
-  $running = Get-Process Traycer -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object -First 1
+  # The Traycer CLI (traycer.exe) has the same process name; keep only the app.
+  $running = Get-Process Traycer -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and (Test-Path (Join-Path (Split-Path -Parent $_.Path) "resources\renderer\index.html")) } |
+    Select-Object -First 1
   if ($running) { return Split-Path -Parent $running.Path }
   foreach ($candidate in @(
       (Join-Path $env:LOCALAPPDATA "Programs\Traycer"),

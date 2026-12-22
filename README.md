@@ -17,6 +17,7 @@ Traycer lays every chat reply out left-to-right. With Hebrew that puts list bull
 - Hebrew paragraphs, headings, lists, quotes and tables are laid out right-to-left.
 - English text next to them stays left-to-right.
 - Code blocks always stay left-to-right.
+- The box you type in follows the language you type, and your sent messages are laid out the same way.
 - It works on replies that are still streaming in, and on old messages too.
 
 ## Requirements
@@ -81,6 +82,8 @@ The scripts make no network connections and read nothing outside Traycer's folde
 Traycer's screen is a web page. The add-on runs inside it and, for each rendered markdown block, sets the HTML `dir` attribute:
 
 - **Paragraphs, headings and table cells** get `dir="auto"`, so the browser picks the direction from each block's first letter.
+- **The box you type in** gets `dir="auto"` on the editor itself, and a CSS rule (`unicode-bidi: plaintext`) orders each line by its own first letter. Nothing inside the editor is touched, because the editor rebuilds a line whenever something changes it, which makes typing stutter.
+- **Your sent messages** get `dir="auto"` on their text.
 - **Lists, quotes and tables** get `rtl` or `ltr` from their first letter, written out explicitly. The browser's automatic mode ignores any child that has its own `dir`, so a list whose items are all marked would see no text and stay left-to-right.
 - **List items** are left alone so they follow their list. An item that opens with an English word does not jump out of a Hebrew list.
 - **Code** is never touched.
@@ -91,7 +94,8 @@ It works on a short timer and only watches for added content and text changes, s
 
 ## Known limits
 
-- Only rendered markdown is fixed: assistant replies, plans and reasoning. **Not covered yet:** the box you type in, your own message bubbles, tool rows and titles.
+- Covered: assistant replies, plans, reasoning, the box you type in and your sent messages. **Not covered yet:** tool rows and titles.
+- The box you type in takes its alignment from its first letter, so an English line under a Hebrew one is right-aligned (but reads in the right order). The grey hint shown in an empty box stays on the left.
 - A list written in English with one Hebrew item stays left-to-right (the Hebrew item reads correctly but is left-aligned).
 - A Traycer update removes it (see above). There is no automatic re-apply.
 - Tested on Traycer 1.5.4 only. Other versions should work as long as the chat markdown still uses the `md-prose` class.
